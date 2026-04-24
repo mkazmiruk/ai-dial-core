@@ -1,0 +1,248 @@
+package com.epam.aidial.core.server.controller;
+
+import com.epam.aidial.core.config.Application;
+import com.epam.aidial.core.config.Config;
+import com.epam.aidial.core.server.Proxy;
+import com.epam.aidial.core.server.ProxyContext;
+import com.epam.aidial.core.server.controller.extraction.ApplicationDeploymentExtractor;
+import com.epam.aidial.core.server.data.ApplicationData;
+import com.epam.aidial.core.server.data.FeaturesData;
+import com.epam.aidial.core.server.data.ListData;
+import com.epam.aidial.core.server.data.ResourceLink;
+import com.epam.aidial.core.server.security.AccessService;
+import com.epam.aidial.core.server.security.EncryptionService;
+import com.epam.aidial.core.server.service.ApplicationSchemaService;
+import com.epam.aidial.core.server.service.ApplicationService;
+import com.epam.aidial.core.server.service.DeploymentService;
+import com.epam.aidial.core.server.service.PermissionDeniedException;
+import com.epam.aidial.core.server.util.ProxyUtil;
+import com.epam.aidial.core.server.util.ResourceDescriptorFactory;
+import com.epam.aidial.core.server.vertx.AsyncTaskExecutor;
+import com.epam.aidial.core.storage.exception.ResourceNotFoundException;
+import com.epam.aidial.core.storage.http.HttpException;
+import com.epam.aidial.core.storage.http.HttpStatus;
+import com.epam.aidial.core.storage.resource.ResourceDescriptor;
+import com.epam.aidial.core.storage.resource.ResourceTypes;
+import io.vertx.core.Future;
+import lombok.extern.slf4j.Slf4j;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+
+
+@Slf4j
+public class ApplicationController {
+
+    private final ProxyContext context;
+    private final EncryptionService encryptionService;
+    private final AccessService accessService;
+    private final ApplicationService applicationService;
+
+    private final DeploymentService deploymentService;
+    private final ApplicationSchemaService applicationSchemaService;
+
+    private final DeploymentService.DeploymentExtractor deploymentExtractor;
+
+    private final AsyncTaskExecutor taskExecutor;
+
+    public ApplicationController(ProxyContext context) {
+        this.context = context;
+        this.encryptionService = context.getProxy().getEncryptionService();
+        this.accessService = context.getProxy().getAccessService();
+        this.applicationService = context.getProxy().getApplicationService();
+        this.deploymentService = context.getProxy().getDeploymentService();
+        this.applicationSchemaService = context.getProxy().getApplicationSchemaService();
+        this.deploymentExtractor = new ApplicationDeploymentExtractor(accessService, applicationService, applicationSchemaService);
+        this.taskExecutor = context.getProxy().getTaskExecutor();
+    }
+
+    public Future<?> getApplication(String applicationId) {
+        taskExecutor.submit(() -> deploymentService.findDeployment(context, applicationId))
+                .map(deployment -> {
+                    if (deployment instanceof Application application) {
+                        boolean applicationRequestInfoAboutItSelf = applicationId.equals(context.getDecodedSourceDeployment());
+                        return applicationSchemaService.modifySchemaRichApplication(application, !applicationRequestInfoAboutItSelf);
+                    }
+                    throw new ResourceNotFoundException("Application is not found: " + applicationId);
+                })
+                .map(ApplicationController::mapApplication)
+                .onSuccess(data -> context.respond(HttpStatus.OK, data))
+                .onFailure(this::respondError);
+
+        return Future.succeededFuture();
+    }
+
+
+
+    public Future<?> getApplications() {
+        Config config = context.getConfig();
+        Proxy proxy = context.getProxy();
+
+        return proxy.getTaskExecutor().submit(() -> {
+            List<Application> list = new ArrayList<>();
+            for (Application application : config.getApplications().values()) {
+                if (application.hasAccess(context.getUserRoles())) {
+                    boolean applicationRequestInfoAboutItSelf = Objects.equals(context.getDecodedSourceDeployment(), application.getName());
+                    application = applicationSchemaService.modifySchemaRichApplication(application, !applicationRequestInfoAboutItSelf);
+                    list.add(application);
+                }
+            }
+            if (applicationService.isIncludeCustomApps()) {
+                list.addAll(deploymentService.listDeployments(context, ResourceTypes.APPLICATION, deploymentExtractor));
+            }
+            return list.stream().map(ApplicationController::mapApplication).toList();
+        }).onSuccess(apps -> context.respond(HttpStatus.OK, new ListData<>(apps)))
+                .onFailure(this::respondError);
+    }
+
+    public Future<?> deployApplication() {
+        context.getRequest()
+                .body()
+                .compose(body -> {
+                    String url = ProxyUtil.convertToObject(body, ResourceLink.class).url();
+                    ResourceDescriptor resource = decodeUrl(url);
+                    checkAccess(resource);
+                    return taskExecutor.submit(() -> applicationService.deployApplication(context, resource));
+                })
+                .onSuccess(application -> context.respond(HttpStatus.OK, application))
+                .onFailure(this::respondError);
+
+        return Future.succeededFuture();
+    }
+
+    public Future<?> undeployApplication() {
+        context.getRequest()
+                .body()
+                .compose(body -> {
+                    String url = ProxyUtil.convertToObject(body, ResourceLink.class).url();
+                    ResourceDescriptor resource = decodeUrl(url);
+                    checkAccess(resource);
+                    return taskExecutor.submit(() -> applicationService.undeployApplication(resource));
+                })
+                .onSuccess(application -> context.respond(HttpStatus.OK, application))
+                .onFailure(this::respondError);
+
+        return Future.succeededFuture();
+    }
+
+    public Future<?> redeployApplication() {
+        context.getRequest()
+                .body()
+                .compose(body -> {
+                    String url = ProxyUtil.convertToObject(body, ResourceLink.class).url();
+                    ResourceDescriptor resource = decodeUrl(url);
+                    checkAccess(resource);
+                    return taskExecutor.submit(() -> applicationService.redeployApplication(context, resource));
+                })
+                .onSuccess(application -> context.respond(HttpStatus.OK, application))
+                .onFailure(this::respondError);
+
+        return Future.succeededFuture();
+    }
+
+    public Future<?> getApplicationLogs() {
+        context.getRequest()
+                .body()
+                .compose(body -> {
+                    String url = ProxyUtil.convertToObject(body, ResourceLink.class).url();
+                    ResourceDescriptor resource = decodeUrl(url);
+                    checkAccess(resource);
+                    return taskExecutor.submit(() -> applicationService.getApplicationLogs(resource));
+                })
+                .onSuccess(logs -> context.respond(HttpStatus.OK, logs))
+                .onFailure(this::respondError);
+
+        return Future.succeededFuture();
+    }
+
+    private ResourceDescriptor decodeUrl(String url) {
+        ResourceDescriptor resource;
+        try {
+            resource = ResourceDescriptorFactory.fromAnyUrl(url, encryptionService);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("Invalid application: " + url, e);
+        }
+
+        if (resource.getType() != ResourceTypes.APPLICATION) {
+            throw new IllegalArgumentException("Invalid application: " + url);
+        }
+
+        return resource;
+    }
+
+    private void checkAccess(ResourceDescriptor resource) {
+        boolean hasAccess = accessService.hasWriteAccess(resource, context);
+
+        if (hasAccess) {
+            Application application = applicationService.getApplication(resource).getValue();
+            Application.Function function = application.getFunction();
+
+            if (function != null) {
+                ResourceDescriptor sources = ResourceDescriptorFactory.fromAnyUrl(function.getSourceFolder(), encryptionService);
+                hasAccess = accessService.hasWriteAccess(sources, context);
+            }
+        }
+
+        if (!hasAccess) {
+            throw new HttpException(HttpStatus.FORBIDDEN, "Forbidden operation for application: " + resource.getUrl());
+        }
+    }
+
+    private void respondError(Throwable error) {
+        if (error instanceof IllegalArgumentException) {
+            context.respond(HttpStatus.BAD_REQUEST, error.getMessage());
+        } else if (error instanceof PermissionDeniedException) {
+            context.respond(HttpStatus.FORBIDDEN, error.getMessage());
+        } else if (error instanceof ResourceNotFoundException) {
+            context.respond(HttpStatus.NOT_FOUND, error.getMessage());
+        } else {
+            context.respond(error, "Internal error");
+            log.error("Failed to handle application request", error);
+        }
+    }
+
+    private static ApplicationData mapApplication(Application application) {
+        ApplicationData data = new ApplicationData();
+        data.setInvalid(application.getInvalid());
+        data.setId(application.getName());
+        data.setApplication(application.getName());
+        if (application.getDisplayName() != null) {
+            data.setDisplayName(application.getDisplayName());
+        } else {
+            data.setDisplayName(application.getName());
+        }
+        data.setDisplayVersion(application.getDisplayVersion());
+        data.setIconUrl(application.getIconUrl());
+        data.setDescription(application.getDescription());
+        data.setFeatures(FeaturesData.createFeatures(application.getFeatures()));
+        data.setInputAttachmentTypes(application.getInputAttachmentTypes());
+        data.setMaxInputAttachments(application.getMaxInputAttachments());
+        data.setDefaults(application.getDefaults());
+        data.setDescriptionKeywords(application.getDescriptionKeywords());
+
+        data.setApplicationTypeSchemaId(application.getApplicationTypeSchemaId());
+        data.setApplicationProperties(application.getApplicationProperties());
+        String reference = application.getReference();
+        data.setReference(reference == null ? application.getName() : reference);
+        data.setFunction(application.getFunction());
+        data.setMaxRetryAttempts(application.getMaxRetryAttempts());
+
+        if (application.getAuthor() != null) {
+            data.setOwner(application.getAuthor());
+        }
+        if (application.getCreatedAt() != null) {
+            data.setCreatedAt(application.getCreatedAt());
+        }
+        if (application.getUpdatedAt() != null) {
+            data.setUpdatedAt(application.getUpdatedAt());
+        }
+
+        data.setRoutes(application.getRoutes());
+        data.setViewerUrl(application.getViewerUrl());
+        data.setEditorUrl(application.getEditorUrl());
+
+        return data;
+    }
+
+}

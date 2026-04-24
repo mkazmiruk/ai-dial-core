@@ -1,0 +1,69 @@
+package com.epam.aidial.core.storage.resource;
+
+import java.util.concurrent.TimeUnit;
+
+public enum ResourceTypes implements ResourceType {
+
+    FILE("files", false, TimeUnit.MINUTES.toMillis(5)),
+    CONVERSATION("conversations", true, TimeUnit.MINUTES.toMillis(5)),
+    PROMPT("prompts", true, TimeUnit.MINUTES.toMillis(5)),
+    LIMIT("limits", true, TimeUnit.MINUTES.toMillis(5)),
+    SHARED_WITH_ME("shared_with_me", true, TimeUnit.MINUTES.toMillis(5)),
+    SHARED_BY_ME("shared_by_me", true, TimeUnit.MINUTES.toMillis(5)),
+    INVITATION("invitations", true, TimeUnit.MINUTES.toMillis(5)),
+    PUBLICATION("publications", true, TimeUnit.MINUTES.toMillis(5)),
+    RULES("rules", true, TimeUnit.MINUTES.toMillis(5)),
+    API_KEY_DATA("api_key_data", true, TimeUnit.MINUTES.toMillis(5)),
+    NOTIFICATION("notifications", true, TimeUnit.MINUTES.toMillis(5)),
+    APPLICATION("applications", true, Long.MAX_VALUE),
+    DEPLOYMENT_COST_STATS("deployment_cost_stats", true, TimeUnit.MINUTES.toMillis(5)),
+    CODE_INTERPRETER_SESSION("code_interpreter_session", true, TimeUnit.MINUTES.toMillis(5)),
+    USER_CONSENT("user_consent", true, TimeUnit.MINUTES.toMillis(5)),
+    TOOL_SET("toolsets", true, Long.MAX_VALUE),
+    CREDENTIALS("credentials", true, TimeUnit.MINUTES.toMillis(5)),
+    ENCRYPTION_KEYS("encryption_keys", true, TimeUnit.MINUTES.toMillis(5)),
+    CLIENT_CHANNEL("client_channels", true, TimeUnit.HOURS.toMillis(24));
+
+    private final String group;
+    private final boolean requireCompression;
+    private final long ttl;
+
+    ResourceTypes(String group, boolean requireCompression, long ttl) {
+        this.group = group;
+        this.requireCompression = requireCompression;
+        this.ttl = ttl;
+    }
+
+    public static ResourceTypes of(String group) {
+        return switch (group) {
+            case "files" -> FILE;
+            case "conversations" -> CONVERSATION;
+            case "prompts" -> PROMPT;
+            case "invitations" -> INVITATION;
+            case "publications" -> PUBLICATION;
+            case "applications" -> APPLICATION;
+            case "code_interpreter_session" -> CODE_INTERPRETER_SESSION;
+            case "toolsets" -> TOOL_SET;
+            case "credentials" -> CREDENTIALS;
+            case "encryption_keys" -> ENCRYPTION_KEYS;
+            default -> throw new IllegalArgumentException("Unsupported resource type: " + group);
+        };
+    }
+
+    @Override
+    public String group() {
+        return group;
+    }
+
+    @Override
+    public boolean requireCompression() {
+        return requireCompression;
+    }
+
+    @Override
+    public long ttl() {
+        return ttl;
+    }
+
+
+}

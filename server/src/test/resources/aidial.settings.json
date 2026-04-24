@@ -1,0 +1,82 @@
+{
+  "vertx": {
+    "workerPoolSize": 32,
+    "metricsOptions": {
+      "enabled": false,
+      "jvmMetricsEnabled": false,
+      "labels": [
+        "HTTP_METHOD",
+        "HTTP_CODE",
+        "HTTP_PATH"
+      ],
+      "prometheusOptions": {
+        "enabled": false,
+        "startEmbeddedServer": false,
+        "embeddedServerOptions": {
+          "port": 9464
+        }
+      },
+      "oltpOptions": {
+        "enabled": false
+      }
+    }
+  },
+  "client": {
+    "idleTimeoutUnit": "MILLISECONDS",
+    "idleTimeout": 300000,
+    "connectTimeout": 10000,
+    "keepAlive": true,
+    "maxPoolSize": 4096,
+    "maxWaitQueueSize": 0
+  },
+  "server": {
+    "port": 0,
+    "acceptBacklog": 4096,
+    "idleTimeoutUnit": "MILLISECONDS",
+    "idleTimeout": 300000,
+    "compressionSupported": true
+  },
+  "config": {
+    "files": ["aidial.config.json"],
+    "reload": 60000
+  },
+  "identityProviders": {
+    "ipd1": {
+      "jwksUrl": "http://fakeJwksUrl:8080",
+      "rolePath": "roles",
+      "issuerPattern": "issuer"
+    }
+  },
+  "encryption": {
+    "secret": "password",
+    "key": "salt"
+  },
+  "resources": {
+    "maxSize" : 67108864,
+    "maxSizeToCache": 1048576,
+    "syncPeriod": 60000,
+    "syncDelay": 120000,
+    "syncBatch": 4096,
+    "cacheExpiration": 300000,
+    "compressionMinSize": 256,
+    "heartbeatPeriod": 60000
+  },
+  "applications": {
+    "includeCustomApps": true
+  },
+  "access": {
+    "admin": {
+      "rules": [{"source": "roles", "function": "EQUAL", "targets": ["admin"]}]
+    }
+  },
+  "toolsets": {
+    "security": {
+      "allowedRedirectUris": ["http://admin/callback", "http://chat/callback"],
+      "authorizationServers": "https://example.com",
+      "resourceHost": "localhost",
+      "kms": {
+        "provider": "unencrypted"
+      }
+    }
+  }
+}
